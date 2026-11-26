@@ -49,11 +49,79 @@ TEST(Allreduce, SumVariousSizes) {
       // 覆盖：元素数少于 rank 数（部分 chunk 为空）、不能整除、较大的数据。
       for (size_t elements : {size_t(1), size_t(3), size_t(7), size_t(1000),
                               size_t(1001), size_t((1 << 16) + 7)}) {
-        checkSum(ctx, elements, AllreduceOptions::Algorithm::RING_SIMPLE, false);
-        checkSum(ctx, elements, AllreduceOptions::Algorithm::RING_SIMPLE, true);
+        for (auto algorithm : {AllreduceOptions::Algorithm::RING,
+                               AllreduceOptions::Algorithm::RING_SIMPLE}) {
+          checkSum(ctx, elements, algorithm, false);
+          checkSum(ctx, elements, algorithm, true);
+        }
       }
     });
   }
+}
+
+TEST(Allreduce, ManySmallSegments) {
+  // 很小的 segment 上限会产生大量 segment，充分测试流水线的下标计算；
+  // 10 字节不是 sizeof(int64_t) 的倍数，测试向元素大小取整的逻辑。
+  test::spawn(4, [](std::shared_ptr<Context> ctx) {
+    for (size_t maxSegmentSize : {size_t(8), size_t(10), size_t(100), size_t(4096)}) {
+      const size_t elements = 12345;
+      std::vector<int64_t> data(elements);
+      for (size_t i = 0; i < elements; i++) {
+        data[i] = ctx->rank + static_cast<int64_t>(i);
+      }
+      AllreduceOptions opts(ctx);
+      opts.setOutput(data.data(), elements);
+      opts.setReduceFunction(&sum<int64_t>);
+      opts.setMaxSegmentSize(maxSegmentSize);
+      allreduce(opts);
+      for (size_t i = 0; i < elements; i++) {
+        ASSERT_EQ(data[i], 4 * static_cast<int64_t>(i) + 6);
+      }
+    }
+  });
+}
+
+TEST(Allreduce, MultipleLocalBuffers) {
+  // 每个 rank 有 3 个输入、2 个输出：结果 = 所有 rank 所有输入之和，写到每个输出。
+  for (auto algorithm : {AllreduceOptions::Algorithm::RING,
+                         AllreduceOptions::Algorithm::RING_SIMPLE}) {
+    test::spawn(3, [&](std::shared_ptr<Context> ctx) {
+      const size_t n = 5000;
+      std::vector<std::vector<float>> inputs(3, std::vector<float>(n));
+      for (size_t k = 0; k < 3; k++) {
+        std::fill(inputs[k].begin(), inputs[k].end(),
+                  static_cast<float>(ctx->rank * 10 + k));
+      }
+      std::vector<std::vector<float>> outputs(2, std::vector<float>(n, -1.0f));
+      AllreduceOptions opts(ctx);
+      opts.setAlgorithm(algorithm);
+      opts.setInputs(std::vector<float*>{inputs[0].data(), inputs[1].data(),
+                                         inputs[2].data()}, n);
+      opts.setOutputs(std::vector<float*>{outputs[0].data(), outputs[1].data()}, n);
+      opts.setReduceFunction(&sum<float>);
+      opts.setMaxSegmentSize(1000);
+      allreduce(opts);
+      // sum over r in {0,1,2}, k in {0,1,2} of (10r + k) = 90 + 9 = 99
+      for (const auto& out : outputs) {
+        EXPECT_EQ(out.front(), 99.0f);
+        EXPECT_EQ(out[n / 2], 99.0f);
+        EXPECT_EQ(out.back(), 99.0f);
+      }
+    });
+  }
+}
+
+TEST(Allreduce, MultipleOutputsInPlace) {
+  // 没有输入，多个输出：对所有输出规约，结果写回所有输出。
+  test::spawn(2, [](std::shared_ptr<Context> ctx) {
+    std::vector<int> a(100, 1), b(100, 2);
+    AllreduceOptions opts(ctx);
+    opts.setOutputs(std::vector<int*>{a.data(), b.data()}, 100);
+    opts.setReduceFunction(&sum<int>);
+    allreduce(opts);
+    EXPECT_EQ(a[0], 6);
+    EXPECT_EQ(b[99], 6);
+  });
 }
 
 TEST(Allreduce, ZeroElementsIsNoop) {
