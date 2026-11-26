@@ -3,7 +3,8 @@
 一步一步用 C++17 重新实现 [gloo](https://github.com/pytorch/gloo) 的核心功能，用于学习集合通信库的设计。
 
 - 语言/构建：C++17 + CMake，零第三方依赖（自带极简测试框架）
-- 传输层：真实 TCP socket（Windows Winsock / POSIX 双平台）
+- 传输层：真实 TCP socket，代码同时适配 Windows（Winsock）和 POSIX（Linux / macOS）。
+  **目前只在 Windows + MinGW (GCC 16) 上编译和测试过**；Linux、macOS、MSVC 尚未验证。
 - 每一步一个 git commit，并打上 `step-XX` 标签；每一步都有设计与实现文档
 
 ## 学习方式
@@ -35,6 +36,7 @@ git diff step-02 step-03     # 查看第 3 步新增了什么
 | 11 | [step11-allgather-gather-scatter.md](docs/step11-allgather-gather-scatter.md) | 双半段流水线 Allgather、Gather、Scatter |
 | 12 | [step12-reduce-alltoall.md](docs/step12-reduce-alltoall.md) | 环形 Reduce、错位 Alltoall |
 | 13 | [step13-examples-benchmark.md](docs/step13-examples-benchmark.md) | 多进程示例、ctest 多进程测试、Allreduce 基准 |
+| 14 | [step14-review-fixes.md](docs/step14-review-fixes.md) | 设计评审：并发 bug、connect 超时、SIGPIPE、Matcher 拆分、文档勘误 |
 
 ## 代码结构
 
@@ -45,9 +47,10 @@ mini_gloo/
 │                  context                                   connectFullMesh（Step 06）
 ├── transport/     device context pair unbound_buffer address 传输层抽象（Step 03-05）
 │   └── tcp/       net socket address listener device        TCP 实现（Step 03-05）
-│                  context pair unbound_buffer
+│                  context pair unbound_buffer matcher       （matcher 在 Step 14 从 context 拆出）
 ├── context.h      顶层通信组（Step 06）
 ├── types.h math.h Slot 与规约函数（Step 07）
+├── ring_segments.h 环形算法的 segment 划分，allreduce / reduce 共用（Step 14）
 └── barrier broadcast allreduce allgather gather scatter reduce alltoall   集合算法（Step 08-12）
 test/              每个模块一个测试，fixture.h 用线程模拟多 rank
 examples/          多进程示例与启动脚本（Step 13）

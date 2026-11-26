@@ -27,6 +27,7 @@ class Context {
   const int rank;
   const int size;
 
+  // 新式集合算法不使用它（只用 Context 提供的 Pair / buffer），保留是为了与 gloo 的 API 对应。
   std::shared_ptr<transport::Device>& getDevice();
 
   std::unique_ptr<transport::Pair>& getPair(int i);
@@ -36,8 +37,11 @@ class Context {
       void* ptr, size_t size);
 
   // 分配连续 numToSkip 个 slot，返回第一个。
+  // 这是 gloo 老式算法类的 slot 分配方式；新式算法改用 Slot::build(prefix, tag)（见 types.h），
+  // 保留它是为了与 gloo 的 API 对应。
   int nextSlot(int numToSkip = 1);
 
+  // 默认超时。连接建立之后修改也会立即作用于传输层（新的 buffer 等待、Pair 关闭等待等）。
   void setTimeout(std::chrono::milliseconds timeout);
 
   std::chrono::milliseconds getTimeout() const;

@@ -69,7 +69,9 @@ Socket Listener::waitForConnection(
     std::chrono::milliseconds timeout) {
   std::unique_lock<std::mutex> lock(m_);
   auto ready = [&] { return connected_.count(seq) > 0; };
-  if (!cv_.wait_for(lock, timeout, ready)) {
+  if (timeout == kNoTimeout) {
+    cv_.wait(lock, ready);
+  } else if (!cv_.wait_for(lock, timeout, ready)) {
     MG_THROW_IO_EXCEPTION("Timed out waiting for connection with seq ", seq,
                           " on ", address_.str());
   }

@@ -65,7 +65,8 @@ wait(keys): 每 10ms 轮询文件是否存在
 ### 5. PrefixStore（装饰器模式）
 
 `PrefixStore("group1", base).set("0", v)` 等价于 `base.set("group1/0", v)`。
-PyTorch 正是用它在同一个 TCPStore 上为多个进程组隔离 key 的。
+PyTorch 中有同样思路的 `c10d::PrefixStore`（它是 PyTorch 自己的实现，包装的是 `TCPStore` 等 c10d Store，而不是 gloo 的这个类），
+用来在同一个 Store 上为多个进程组隔离 key。
 
 ## 与 gloo 的差异
 

@@ -13,16 +13,18 @@ namespace mini_gloo {
 namespace transport {
 namespace tcp {
 
-Pair::Pair(Context* context, Device* device, int rank,
-           std::chrono::milliseconds timeout)
+Pair::Pair(Context* context, Device* device, int rank)
     : context_(context),
       device_(device),
       rank_(rank),
-      timeout_(timeout),
       self_(device->nextAddress()) {}
 
 Pair::~Pair() {
   close();
+}
+
+std::chrono::milliseconds Pair::timeout() const {
+  return context_->getTimeout();
 }
 
 void Pair::connect(const std::vector<char>& bytes) {
@@ -30,12 +32,13 @@ void Pair::connect(const std::vector<char>& bytes) {
   MG_ENFORCE(state_ == State::kInitializing, "Pair already connected/closed");
   peer_ = Address(bytes);
 
-  socket_ = device_->connect(self_, peer_, timeout_);
+  const auto timeout = this->timeout();
+  socket_ = device_->connect(self_, peer_, timeout);
   socket_.setNoDelay(true);
   // 握手阶段设置接收超时，防止对端异常时永久阻塞；握手完成后恢复为不超时。
-  socket_.setRecvTimeout(timeout_);
-  exchangeRanks();
-  socket_.setRecvTimeout(std::chrono::milliseconds(0));
+  socket_.setRecvTimeout(timeout);
+  exchangeRanks(timeout);
+  socket_.setRecvTimeout(kNoTimeout);
 
   state_ = State::kConnected;
   recvThread_ = std::thread(&Pair::recvLoop, this);
@@ -43,12 +46,13 @@ void Pair::connect(const std::vector<char>& bytes) {
            self_.str(), " <-> ", peer_.str(), ")");
 }
 
-void Pair::exchangeRanks() {
+void Pair::exchangeRanks(std::chrono::milliseconds timeout) {
   // 双方都是“先写后读”。8 字节一定能放进内核发送缓冲区，不会死锁。
   writeUint64(socket_, static_cast<uint64_t>(context_->rank));
   uint64_t remote = 0;
   if (!readUint64(socket_, remote)) {
-    MG_THROW_IO_EXCEPTION("Connection closed during handshake with rank ", rank_);
+    MG_THROW_IO_EXCEPTION("Connection closed during handshake with rank ", rank_,
+                          " (timeout ", timeout.count(), "ms)");
   }
   MG_ENFORCE_EQ(static_cast<int>(remote), rank_,
                 "Connected to unexpected rank (sequence number mismatch?)");
@@ -61,22 +65,22 @@ bool Pair::isConnected() {
 void Pair::send(::mini_gloo::transport::UnboundBuffer* tbuf, uint64_t slot,
                 size_t offset, size_t nbytes) {
   auto* buf = static_cast<UnboundBuffer*>(tbuf);
-  const WireHeader header{slot, static_cast<uint64_t>(nbytes)};
   const char* data = static_cast<const char*>(buf->ptr) + offset;
+  char frame[kHeaderSize + kCoalesceThreshold];
+  encodeUint64(frame, slot);
+  encodeUint64(frame + 8, static_cast<uint64_t>(nbytes));
   try {
     std::lock_guard<std::mutex> lock(writeMutex_);
     if (state_ != State::kConnected || writeClosed_) {
       MG_THROW_IO_EXCEPTION("Pair with rank ", rank_, " is not connected");
     }
     if (nbytes <= kCoalesceThreshold) {
-      char tmp[sizeof(WireHeader) + kCoalesceThreshold];
-      std::memcpy(tmp, &header, sizeof(header));
       if (nbytes > 0) {
-        std::memcpy(tmp + sizeof(header), data, nbytes);
+        std::memcpy(frame + kHeaderSize, data, nbytes);
       }
-      socket_.writeAll(tmp, sizeof(header) + nbytes);
+      socket_.writeAll(frame, kHeaderSize + nbytes);
     } else {
-      socket_.writeAll(&header, sizeof(header));
+      socket_.writeAll(frame, kHeaderSize);
       socket_.writeAll(data, nbytes);
     }
   } catch (const std::exception& e) {
@@ -87,12 +91,6 @@ void Pair::send(::mini_gloo::transport::UnboundBuffer* tbuf, uint64_t slot,
   buf->handleSendCompletion(rank_);
 }
 
-void Pair::recv(::mini_gloo::transport::UnboundBuffer* tbuf, uint64_t slot,
-                size_t offset, size_t nbytes) {
-  context_->recvFromAny(static_cast<UnboundBuffer*>(tbuf), slot, offset, nbytes,
-                        {rank_});
-}
-
 void Pair::readPayload(void* ptr, size_t n) {
   if (n > 0 && !socket_.readAll(ptr, n)) {
     MG_THROW_IO_EXCEPTION("Connection to rank ", rank_, " closed mid-message");
@@ -100,17 +98,19 @@ void Pair::readPayload(void* ptr, size_t n) {
 }
 
 void Pair::recvLoop() {
+  auto& matcher = context_->matcher();
   std::string reason = "peer closed connection";
   try {
     for (;;) {
-      WireHeader header{};
-      if (!socket_.readAll(&header, sizeof(header))) {
+      char header[kHeaderSize];
+      if (!socket_.readAll(header, sizeof(header))) {
         break;  // 对端正常关闭（在消息边界处 EOF）
       }
-      const size_t nbytes = static_cast<size_t>(header.nbytes);
+      const uint64_t slot = decodeUint64(header);
+      const size_t nbytes = static_cast<size_t>(decodeUint64(header + 8));
 
-      Context::Claim claim;
-      if (context_->claimPendingRecv(rank_, header.slot, &claim)) {
+      Matcher::Claim claim;
+      if (matcher.claimPendingRecv(rank_, slot, &claim)) {
         // 快速路径：直接读进用户 buffer。
         if (claim.nbytes != nbytes) {
           claim.buf->handleRecvError(
@@ -132,14 +132,14 @@ void Pair::recvLoop() {
         // 慢速路径：还没有匹配的 recv，先读到临时内存。
         std::vector<char> data(nbytes);
         readPayload(data.data(), nbytes);
-        context_->deliverOrQueue(rank_, header.slot, std::move(data));
+        matcher.deliverOrQueue(rank_, slot, std::move(data));
       }
     }
   } catch (const std::exception& e) {
     reason = e.what();
   }
 
-  context_->handlePairClosed(rank_, reason);
+  matcher.handlePairClosed(rank_, reason);
   {
     std::lock_guard<std::mutex> lock(recvDoneMutex_);
     recvDone_ = true;
@@ -172,9 +172,8 @@ void Pair::close() {
     // 优雅关闭：等对端也发来 FIN（接收线程读到 EOF 后退出）。
     // 这样关闭 socket 时接收缓冲区里没有未读数据，不会触发 RST
     // （RST 可能导致我们刚发出、对端还没读走的数据被丢弃）。
-    const auto linger = timeout_ > std::chrono::milliseconds(0)
-        ? timeout_
-        : std::chrono::milliseconds(std::chrono::seconds(30));
+    const auto t = timeout();
+    const auto linger = t > kNoTimeout ? t : std::chrono::milliseconds(30000);
     std::unique_lock<std::mutex> doneLock(recvDoneMutex_);
     if (!recvDoneCv_.wait_for(doneLock, linger, [&] { return recvDone_; })) {
       MG_WARN("rank ", context_->rank, ": timed out waiting for rank ", rank_,

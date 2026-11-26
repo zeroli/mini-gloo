@@ -10,10 +10,13 @@
 #include <ws2tcpip.h>
 #else
 #include <arpa/inet.h>
+#include <fcntl.h>
 #include <netdb.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
+#include <poll.h>
 #include <sys/socket.h>
+#include <sys/time.h>
 #include <unistd.h>
 #endif
 
@@ -44,6 +47,18 @@ bool isInterrupted(int err);
 
 // 错误码是否表示“连接被拒绝”（对端还没开始监听）。
 bool isConnectionRefused(int err);
+
+// 非阻塞 connect 返回的“正在进行中”（EINPROGRESS / WSAEWOULDBLOCK）。
+bool isInProgress(int err);
+
+// 切换 socket 的阻塞 / 非阻塞模式。
+void setNonBlocking(native_socket_t fd, bool nonBlocking);
+
+// 对端关闭后继续写入时，不要产生 SIGPIPE 信号（默认动作是杀死进程），而是返回 EPIPE。
+//   - Windows：没有 SIGPIPE，什么都不做；
+//   - Linux：每次 send 时传 MSG_NOSIGNAL（见 socket.cc 的 kSendFlags）；
+//   - macOS/BSD：没有 MSG_NOSIGNAL，需要对每个 socket 设置 SO_NOSIGPIPE。
+void disableSigpipe(native_socket_t fd);
 
 } // namespace tcp
 } // namespace transport

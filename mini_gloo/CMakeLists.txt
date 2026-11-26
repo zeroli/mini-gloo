@@ -1,6 +1,5 @@
 # mini_gloo 核心库。每一步新增的源文件都追加到这个列表中。
 set(MINI_GLOO_SRCS
-  version.cc
   allgather.cc
   allreduce.cc
   alltoall.cc
@@ -21,6 +20,7 @@ set(MINI_GLOO_SRCS
   transport/tcp/context.cc
   transport/tcp/device.cc
   transport/tcp/listener.cc
+  transport/tcp/matcher.cc
   transport/tcp/net.cc
   transport/tcp/pair.cc
   transport/tcp/socket.cc

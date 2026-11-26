@@ -6,6 +6,7 @@
 
 #include "mini_gloo/common/logging.h"
 #include "mini_gloo/math.h"
+#include "mini_gloo/ring_segments.h"
 #include "mini_gloo/types.h"
 
 namespace mini_gloo {
@@ -52,42 +53,22 @@ void reduce(ReduceOptions& opts) {
   }
 
   // segment 大小：大约 totalBytes / (2*size)，不超过 maxSegmentSize，并是元素大小的倍数。
-  const size_t maxSegmentBytes =
-      opts.elementSize * std::max<size_t>(1, opts.maxSegmentSize / opts.elementSize);
-  const size_t segmentBytes = roundUp(
-      std::min((totalBytes + size * 2 - 1) / (size * 2), maxSegmentBytes),
-      opts.elementSize);
-  const size_t numSegments = roundUp(
-      std::max((totalBytes + segmentBytes - 1) / segmentBytes, size * 2), size);
-  MG_ENFORCE_EQ(numSegments % size, size_t(0));
-  MG_ENFORCE_GE(numSegments, size * 2);
-  const size_t numSegmentsPerRank = numSegments / size;
-  const size_t chunkBytes = numSegmentsPerRank * segmentBytes;
+  const auto seg = detail::RingSegments::forReduce(
+      totalBytes, opts.elementSize, opts.maxSegmentSize, size);
+  MG_ENFORCE_EQ(seg.numSegments % size, size_t(0));
+  MG_ENFORCE_GE(seg.numSegments, size * 2);
+  const size_t numSegments = seg.numSegments;
+  const size_t numSegmentsPerRank = seg.numSegmentsPerRank;
+  const size_t segmentBytes = seg.segmentBytes;
 
   std::unique_ptr<uint8_t[]> tmpAllocation(new uint8_t[segmentBytes * 2]);
   auto tmpBuffer = context->createUnboundBuffer(tmpAllocation.get(), segmentBytes * 2);
   transport::UnboundBuffer* tmp = tmpBuffer.get();
   const std::array<size_t, 2> segmentOffset = {0, segmentBytes};
 
-  struct Offsets {
-    size_t sendOffset;
-    size_t recvOffset;
-    int64_t sendLength;
-    int64_t recvLength;
-  };
   auto computeReduceScatterOffsets = [&](size_t i) {
-    Offsets r;
-    r.sendOffset = (((rank + 1) * numSegmentsPerRank + i) * segmentBytes) %
-        (numSegments * segmentBytes);
-    r.recvOffset = (((rank + 2) * numSegmentsPerRank + i) * segmentBytes) %
-        (numSegments * segmentBytes);
-    r.sendLength = std::min<int64_t>(
-        static_cast<int64_t>(segmentBytes),
-        static_cast<int64_t>(totalBytes) - static_cast<int64_t>(r.sendOffset));
-    r.recvLength = std::min<int64_t>(
-        static_cast<int64_t>(segmentBytes),
-        static_cast<int64_t>(totalBytes) - static_cast<int64_t>(r.recvOffset));
-    return r;
+    return seg.offsets((rank + 1) * numSegmentsPerRank + i,
+                       (rank + 2) * numSegmentsPerRank + i);
   };
 
   // 需要传递的 segment 数与 allreduce 相同：numSegments - numSegmentsPerRank。
@@ -133,20 +114,15 @@ void reduce(ReduceOptions& opts) {
 
   // 此时 rank r 的 output 中第 r 个 chunk 是完整的规约结果。Gather 到 root。
   const auto gatherSlot = slot + 1;
-  auto chunkLength = [&](size_t r) {
-    return std::min<int64_t>(
-        static_cast<int64_t>(chunkBytes),
-        static_cast<int64_t>(totalBytes) - static_cast<int64_t>(r * chunkBytes));
-  };
   if (context->rank == opts.root) {
     size_t numRecv = 0;
     for (size_t r = 0; r < size; r++) {
       if (r == rank) {
         continue;
       }
-      const auto length = chunkLength(r);
+      const auto length = seg.chunkLength(r);
       if (length > 0) {
-        out->recv(static_cast<int>(r), gatherSlot, r * chunkBytes,
+        out->recv(static_cast<int>(r), gatherSlot, seg.chunkOffset(r),
                   static_cast<size_t>(length));
         numRecv++;
       }
@@ -155,9 +131,9 @@ void reduce(ReduceOptions& opts) {
       out->waitRecv(opts.timeout);
     }
   } else {
-    const auto length = chunkLength(rank);
+    const auto length = seg.chunkLength(rank);
     if (length > 0) {
-      out->send(opts.root, gatherSlot, rank * chunkBytes, static_cast<size_t>(length));
+      out->send(opts.root, gatherSlot, seg.chunkOffset(rank), static_cast<size_t>(length));
       out->waitSend(opts.timeout);
     }
   }

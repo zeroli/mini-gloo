@@ -11,7 +11,7 @@ gloo 是 Facebook（现 PyTorch）开源的集合通信库，PyTorch `torch.dist
 
 ```
 ┌──────────────────────────────────────────────────────────────┐
-│ 集合算法  gloo/allreduce.cc broadcast.cc barrier.cc ...       │  ← 只依赖 Context + UnboundBuffer
+│ 集合算法  gloo/allreduce.cc broadcast.cc barrier.cc ...       │  ← 只依赖 Context、UnboundBuffer、Slot、规约函数
 ├──────────────────────────────────────────────────────────────┤
 │ 公共工具  gloo/types.h (Slot)  gloo/math.h (规约函数)          │
 ├──────────────────────────────────────────────────────────────┤
@@ -59,6 +59,7 @@ gloo::allreduce(opts);
 | 11 | Allgather / Gather / Scatter | allgather.cc gather.cc scatter.cc | 双 chunk 流水环、根节点模式 |
 | 12 | Reduce / Alltoall | reduce.cc alltoall.cc | 环形 reduce、两两交换 |
 | 13 | 多进程示例与基准 | examples/ benchmark/ | 真正的多进程运行、带宽测量 |
+| 14 | 设计评审与修复 | — | 并发 bug、可移植性、模块边界、文档勘误 |
 
 ## 4. 与 gloo 的主要差异（有意简化）
 

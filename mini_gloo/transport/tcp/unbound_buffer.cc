@@ -14,9 +14,9 @@ UnboundBuffer::UnboundBuffer(
     : ::mini_gloo::transport::UnboundBuffer(ptr, size), context_(context) {}
 
 UnboundBuffer::~UnboundBuffer() {
-  // 1. 从 Context 中撤销还没被匹配的 recv，之后接收线程不会再选中本 buffer；
+  // 1. 从 Matcher 中撤销还没被匹配的 recv，之后接收线程不会再选中本 buffer；
   // 2. 等待已经被选中、正在写入本 buffer 的接收操作完成。
-  context_->cancelPendingRecvs(this);
+  context_->matcher().cancelPendingRecvs(this);
   std::unique_lock<std::mutex> lock(m_);
   cv_.wait(lock, [&] { return inflightRecvs_ == 0; });
 }
@@ -110,7 +110,7 @@ void UnboundBuffer::recv(std::vector<int> srcRanks, uint64_t slot,
     MG_ENFORCE(r >= 0 && r < context_->size, "Invalid source rank ", r);
     MG_ENFORCE_NE(r, context_->rank, "Cannot recv from self");
   }
-  context_->recvFromAny(this, slot, offset, nbytes, srcRanks);
+  context_->matcher().recvFromAny(this, slot, offset, nbytes, srcRanks);
 }
 
 void UnboundBuffer::beginInflightRecv() {
@@ -118,44 +118,41 @@ void UnboundBuffer::beginInflightRecv() {
   inflightRecvs_++;
 }
 
+// 以下 handle* 函数都在【持有 m_ 时】调用 notify_all。
+//
+// 如果先释放锁再 notify：析构函数可能在这两步之间被唤醒（虚假唤醒或其它 notify），
+// 看到 inflightRecvs_ == 0 后返回，对象被销毁，随后这里对已销毁的 cv_ 调用 notify_all
+// —— 未定义行为。持锁 notify 保证析构函数在本函数返回之前无法重新拿到锁。
 void UnboundBuffer::handleRecvCompletion(int rank, bool inflight) {
-  {
-    std::lock_guard<std::mutex> lock(m_);
-    recvCompletions_.push_back(rank);
-    if (inflight) {
-      inflightRecvs_--;
-    }
+  std::lock_guard<std::mutex> lock(m_);
+  recvCompletions_.push_back(rank);
+  if (inflight) {
+    inflightRecvs_--;
   }
   cv_.notify_all();
 }
 
 void UnboundBuffer::handleRecvError(const std::string& msg, bool inflight) {
-  {
-    std::lock_guard<std::mutex> lock(m_);
-    if (!recvError_) {
-      recvError_ = std::make_exception_ptr(IoException(msg));
-    }
-    if (inflight) {
-      inflightRecvs_--;
-    }
+  std::lock_guard<std::mutex> lock(m_);
+  if (!recvError_) {
+    recvError_ = std::make_exception_ptr(IoException(msg));
+  }
+  if (inflight) {
+    inflightRecvs_--;
   }
   cv_.notify_all();
 }
 
 void UnboundBuffer::handleSendCompletion(int rank) {
-  {
-    std::lock_guard<std::mutex> lock(m_);
-    sendCompletions_.push_back(rank);
-  }
+  std::lock_guard<std::mutex> lock(m_);
+  sendCompletions_.push_back(rank);
   cv_.notify_all();
 }
 
 void UnboundBuffer::handleSendError(const std::string& msg) {
-  {
-    std::lock_guard<std::mutex> lock(m_);
-    if (!sendError_) {
-      sendError_ = std::make_exception_ptr(IoException(msg));
-    }
+  std::lock_guard<std::mutex> lock(m_);
+  if (!sendError_) {
+    sendError_ = std::make_exception_ptr(IoException(msg));
   }
   cv_.notify_all();
 }

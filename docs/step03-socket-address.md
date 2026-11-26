@@ -46,7 +46,7 @@ gloo 的 TCP 传输中，**一个 Device 只开一个监听端口**，而一个�
 | 初始化 | 需要 `WSAStartup`（`std::call_once` 保证一次） | 无 |
 | 错误码 | `WSAGetLastError()` | `errno` |
 | 关闭 | `closesocket` | `close` |
-| SIGPIPE | 无此信号 | `send(..., MSG_NOSIGNAL)` 避免进程被杀 |
+| SIGPIPE | 无此信号 | Linux：`send(..., MSG_NOSIGNAL)`；macOS/BSD 没有 `MSG_NOSIGNAL`，需要 `setsockopt(SO_NOSIGPIPE)`（Step 14 补上） |
 
 ### 4. Socket 类的阻塞 IO 语义
 

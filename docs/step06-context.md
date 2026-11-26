@@ -44,7 +44,9 @@ rank 1 连接 rank 2：wait("2") → get("2") → index = (1 > 2) ? 0 : 1 = 1 �
 `extractAddress` 中的下标调整（`rank > i ? rank - 1 : rank`）是因为 rank i 的列表里没有它自己。
 所有地址必须等长（TCP 地址固定 14 字节），这样才能用 `总长度 / (size-1)` 切分。
 
-每个 rank 只写 **1 个 key**、读 **size-1 个 key**，Store 的总操作量是 O(N²) 次读，但写只有 O(N)。
+每个 rank 只写 **1 个 key**、读 **size-1 个 key**：Store 操作次数是写 O(N)、读 O(N²)。
+但每个 value 含有 N-1 个地址，所以 Store 传输的**总字节数是 O(N³)**——这正是 gloo 的 TCP 传输重写
+`createAndConnectAllPairs` 要优化的（每个 rank 只发布一次设备地址 + 一组 seq，总字节数降到 O(N²)，见下文）。
 
 ### 3. 连接顺序
 

@@ -3,9 +3,9 @@
 // 线程模型（与 gloo 不同，见 docs/step05-data-path.md）：
 //   - 发送：调用者线程持有 writeMutex_，同步把“消息头 + 负载”写进 socket。
 //   - 接收：每个 Pair 一个后台线程 recvLoop()，不停地读“消息头 + 负载”，
-//           交给 Context 做匹配。
+//           交给 Context 的 Matcher 做匹配。
 //
-// 线路格式（每条消息）：
+// 线路格式（每条消息，整数均为大端，与 Address 的序列化保持一致）：
 //   +------------------+------------------+---------------------+
 //   | slot (uint64)    | nbytes (uint64)  | payload (nbytes)    |
 //   +------------------+------------------+---------------------+
@@ -38,8 +38,7 @@ class Pair : public ::mini_gloo::transport::Pair {
     kClosed,
   };
 
-  Pair(Context* context, Device* device, int rank,
-       std::chrono::milliseconds timeout);
+  Pair(Context* context, Device* device, int rank);
   ~Pair() override;
 
   Pair(const Pair&) = delete;
@@ -56,9 +55,6 @@ class Pair : public ::mini_gloo::transport::Pair {
   void send(::mini_gloo::transport::UnboundBuffer* buf, uint64_t slot,
             size_t offset, size_t nbytes) override;
 
-  void recv(::mini_gloo::transport::UnboundBuffer* buf, uint64_t slot,
-            size_t offset, size_t nbytes) override;
-
   // 关闭第一阶段：半关闭写方向（发送 FIN）。之后不能再发送。
   void closeWrite();
 
@@ -70,25 +66,25 @@ class Pair : public ::mini_gloo::transport::Pair {
   }
 
  protected:
-  struct WireHeader {
-    uint64_t slot;
-    uint64_t nbytes;
-  };
+  static constexpr size_t kHeaderSize = 16;
 
   // 不超过该大小的消息，把头和负载拼在一起只调用一次 send。
   static constexpr size_t kCoalesceThreshold = 4096;
 
-  void exchangeRanks();
+  // 超时总是从 Context 读取，Context::setTimeout 之后立即对已有的 Pair 生效。
+  std::chrono::milliseconds timeout() const;
+
+  void exchangeRanks(std::chrono::milliseconds timeout);
 
   void recvLoop();
 
   // 读满 n 字节，EOF 也视为错误（消息被截断）。
   void readPayload(void* ptr, size_t n);
 
+  // 用裸指针引用父对象：Context 通过 unique_ptr 持有 Pair，生命周期一定更长。
   Context* const context_;
   Device* const device_;
   const int rank_;
-  const std::chrono::milliseconds timeout_;
 
   Address self_;
   Address peer_;

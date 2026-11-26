@@ -48,7 +48,9 @@ mini_gloo_demo --rank 0 --size 2 --store DIR --host HOST0
 mini_gloo_demo --rank 1 --size 2 --store DIR --host HOST1
 ```
 
-注意：每次运行都要使用**空目录**——FileStore 的 key 只能写一次，上次运行残留的文件会让新的 rank 读到过期地址。
+注意：每次运行都要使用**空目录**。FileStore 的 key 只能写一次，如果目录里残留着上次运行的文件：
+- 每个 rank 在 `set` 自己的地址时会立即失败（`EnforceNotMet: Key already set`）；
+- 在此之前，其它 rank 可能已经读到了上次运行留下的旧地址，并尝试连接一个早已不存在的端口。
 
 ## 3. ctest 中的多进程测试
 

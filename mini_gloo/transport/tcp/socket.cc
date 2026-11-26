@@ -22,6 +22,7 @@ using socklen_type = socklen_t;
 
 #if defined(MSG_NOSIGNAL)
 // Linux：对端关闭后继续写不要产生 SIGPIPE 信号（否则进程会被杀死），而是返回 EPIPE。
+// macOS 没有 MSG_NOSIGNAL，改用 socket 选项 SO_NOSIGPIPE，见 disableSigpipe()。
 constexpr int kSendFlags = MSG_NOSIGNAL;
 #else
 constexpr int kSendFlags = 0;
@@ -29,6 +30,11 @@ constexpr int kSendFlags = 0;
 
 // 单次 send/recv 的最大长度。Windows 的 send/recv 长度参数是 int。
 constexpr size_t kMaxChunk = 1 << 30;
+
+// connectOnce 的特殊返回值：在截止时间内没有完成 TCP 握手。
+constexpr int kConnectTimedOut = -1;
+
+using Clock = std::chrono::steady_clock;
 
 void closeNative(native_socket_t fd) {
 #ifdef _WIN32
@@ -44,7 +50,77 @@ native_socket_t newSocket() {
   if (fd == kInvalidSocket) {
     MG_THROW_IO_EXCEPTION("socket: ", socketErrorString(lastSocketError()));
   }
+  disableSigpipe(fd);
   return fd;
+}
+
+// 等待非阻塞 connect 完成，最多等 ms 毫秒（ms < 0 表示无限等待）。
+// 返回 >0 表示有结果（成功或失败，需要再查 SO_ERROR），0 表示超时，<0 表示出错。
+int waitConnect(native_socket_t fd, int ms) {
+#ifdef _WIN32
+  // Windows 上非阻塞 connect 失败时 socket 出现在 exceptfds 中，而不是 writefds。
+  fd_set writeSet;
+  fd_set exceptSet;
+  FD_ZERO(&writeSet);
+  FD_ZERO(&exceptSet);
+  FD_SET(fd, &writeSet);
+  FD_SET(fd, &exceptSet);
+  timeval tv{};
+  tv.tv_sec = ms / 1000;
+  tv.tv_usec = (ms % 1000) * 1000;
+  return ::select(0, nullptr, &writeSet, &exceptSet, ms < 0 ? nullptr : &tv);
+#else
+  // POSIX 用 poll 而不是 select：select 无法处理 >= FD_SETSIZE 的 fd。
+  pollfd pfd{};
+  pfd.fd = fd;
+  pfd.events = POLLOUT;
+  return ::poll(&pfd, 1, ms);
+#endif
+}
+
+// 尝试连接一次，返回 0（成功）、kConnectTimedOut，或 socket 错误码。
+//
+// 阻塞式 connect 的耗时由操作系统决定（对端不可达时 Windows 约 21 秒、Linux 可达 2 分钟），
+// 会无视我们的超时设置。因此临时切换到非阻塞模式，用 select/poll 等待握手完成。
+int connectOnce(native_socket_t fd, const sockaddr_in& sa, Clock::time_point deadline,
+                bool unlimited) {
+  setNonBlocking(fd, true);
+  int err = 0;
+  if (::connect(fd, reinterpret_cast<const sockaddr*>(&sa), sizeof(sa)) != 0) {
+    err = lastSocketError();
+    if (isInProgress(err)) {
+      for (;;) {
+        int ms = -1;
+        if (!unlimited) {
+          const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(
+              deadline - Clock::now());
+          if (remaining.count() <= 0) {
+            err = kConnectTimedOut;
+            break;
+          }
+          ms = static_cast<int>(std::min<int64_t>(remaining.count(), INT_MAX));
+        }
+        const int n = waitConnect(fd, ms);
+        if (n < 0) {
+          err = lastSocketError();
+          if (isInterrupted(err)) {
+            continue;
+          }
+          break;
+        }
+        if (n == 0) {
+          continue;  // 回到循环开头检查截止时间
+        }
+        int soError = 0;
+        socklen_type len = sizeof(soError);
+        ::getsockopt(fd, SOL_SOCKET, SO_ERROR, reinterpret_cast<char*>(&soError), &len);
+        err = soError;
+        break;
+      }
+    }
+  }
+  setNonBlocking(fd, false);
+  return err;
 }
 
 } // namespace
@@ -80,19 +156,23 @@ Socket Socket::listen(const Address& addr, int backlog) {
 }
 
 Socket Socket::connect(const Address& addr, std::chrono::milliseconds timeout) {
-  const auto deadline = std::chrono::steady_clock::now() + timeout;
+  const bool unlimited = timeout == kNoTimeout;
+  const auto deadline = unlimited ? Clock::time_point::max() : Clock::now() + timeout;
   const sockaddr_in sa = addr.getSockaddr();
   for (;;) {
     Socket s(newSocket());
-    int rv = ::connect(s.fd_, reinterpret_cast<const sockaddr*>(&sa), sizeof(sa));
-    if (rv == 0) {
+    const int err = connectOnce(s.fd_, sa, deadline, unlimited);
+    if (err == 0) {
       return s;
     }
-    const int err = lastSocketError();
+    if (err == kConnectTimedOut) {
+      MG_THROW_IO_EXCEPTION("connect ", addr.str(), ": timed out after ",
+                            timeout.count(), "ms");
+    }
     if (isInterrupted(err)) {
       continue;
     }
-    if (isConnectionRefused(err) && std::chrono::steady_clock::now() < deadline) {
+    if (isConnectionRefused(err) && (unlimited || Clock::now() < deadline)) {
       std::this_thread::sleep_for(std::chrono::milliseconds(10));
       continue;
     }
@@ -104,6 +184,7 @@ Socket Socket::accept() {
   for (;;) {
     native_socket_t fd = ::accept(fd_, nullptr, nullptr);
     if (fd != kInvalidSocket) {
+      disableSigpipe(fd);
       return Socket(fd);
     }
     const int err = lastSocketError();

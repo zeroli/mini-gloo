@@ -92,7 +92,10 @@ unexpected_[rank][slot]  : deque<{arrival, vector<char>}>                   已�
    再等待 inflight 归零。
 3. **recv-from-any 的公平性**：unexpected 消息带全局到达序号，从多个候选 rank 中选择最早到达的。
 4. **锁顺序**：`Context::mutex_ → UnboundBuffer::m_`，UnboundBuffer 持有自己的锁时从不调用 Context，避免死锁。
-5. **大小不匹配**：recv 期望的字节数必须等于消息长度（gloo 也是如此），否则该 recv 以 `IoException` 失败，负载被丢弃以保持字节流同步。
+5. **大小不匹配**：mini-gloo 要求 recv 期望的字节数**等于**消息长度，否则该 recv 以 `IoException` 失败，负载被丢弃以保持字节流同步。
+   gloo 的要求宽松一些：消息长度**不超过** recv 的长度即可（`tcp/pair.cc` 中的 `GLOO_ENFORCE_LE(op.preamble.length, op.nbytes)`），
+   超过时在事件循环中抛出 “Received data size doesn't match expected size” 并使该 Pair 进入错误状态。
+   mini-gloo 选择更严格的相等检查，是为了尽早暴露“各 rank 调用的集合操作不一致”这类 bug。
 
 ## 5. 错误传播与优雅关闭
 

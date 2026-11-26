@@ -8,6 +8,7 @@
 
 #include "mini_gloo/common/logging.h"
 #include "mini_gloo/math.h"
+#include "mini_gloo/ring_segments.h"
 #include "mini_gloo/types.h"
 
 namespace mini_gloo {
@@ -190,20 +191,13 @@ void ring(
   MG_ENFORCE(context->getPair(recvRank), "missing connection to rank ", recvRank);
   MG_ENFORCE(context->getPair(sendRank), "missing connection to rank ", sendRank);
 
-  // segment 的最大字节数必须是元素大小的整数倍，否则向上取整后会超过上限。
-  const size_t maxSegmentBytes =
-      opts.elementSize * std::max<size_t>(1, opts.maxSegmentSize / opts.elementSize);
-
-  // segment 总数：至少 2*size（保证每个 rank 至少 2 个，流水线才能重叠），
-  // 并向上取整到 size 的倍数（所有 rank 执行完全对称的步骤）。
-  const size_t numSegments = roundUp(
-      std::max((totalBytes + maxSegmentBytes - 1) / maxSegmentBytes, size * 2),
-      size);
-  MG_ENFORCE_EQ(numSegments % size, size_t(0));
-  MG_ENFORCE_GE(numSegments, size * 2);
-  const size_t numSegmentsPerRank = numSegments / size;
-  const size_t segmentBytes =
-      roundUp((totalBytes + numSegments - 1) / numSegments, opts.elementSize);
+  const auto seg = detail::RingSegments::forAllreduce(
+      totalBytes, opts.elementSize, opts.maxSegmentSize, size);
+  MG_ENFORCE_EQ(seg.numSegments % size, size_t(0));
+  MG_ENFORCE_GE(seg.numSegments, size * 2);
+  const size_t numSegments = seg.numSegments;
+  const size_t numSegmentsPerRank = seg.numSegmentsPerRank;
+  const size_t segmentBytes = seg.segmentBytes;
 
   // 双缓冲临时空间：两个 segment 同时在途。
   std::unique_ptr<uint8_t[]> tmpAllocation(new uint8_t[segmentBytes * 2]);
@@ -211,30 +205,9 @@ void ring(
   transport::UnboundBuffer* tmp = tmpBuffer.get();
   const std::array<size_t, 2> segmentOffset = {0, segmentBytes};
 
-  // 偏移允许超出 totalBytes（最后几个 segment 可能是空的或不完整的），
-  // 此时长度会小于 segmentBytes 甚至为负数，负数表示这一次不需要收发。
-  struct Offsets {
-    size_t sendOffset;
-    size_t recvOffset;
-    int64_t sendLength;
-    int64_t recvLength;
-  };
-  auto makeOffsets = [&](size_t sendSegment, size_t recvSegment) {
-    Offsets r;
-    r.sendOffset = (sendSegment * segmentBytes) % (numSegments * segmentBytes);
-    r.recvOffset = (recvSegment * segmentBytes) % (numSegments * segmentBytes);
-    r.sendLength = std::min<int64_t>(
-        static_cast<int64_t>(segmentBytes),
-        static_cast<int64_t>(totalBytes) - static_cast<int64_t>(r.sendOffset));
-    r.recvLength = std::min<int64_t>(
-        static_cast<int64_t>(segmentBytes),
-        static_cast<int64_t>(totalBytes) - static_cast<int64_t>(r.recvOffset));
-    return r;
-  };
-
   // Reduce-Scatter 第 i 次迭代：发送 segment[(rank+1)*spr + i]，接收 segment[(rank+2)*spr + i]。
   auto computeReduceScatterOffsets = [&](size_t i) {
-    return makeOffsets((rank + 1) * numSegmentsPerRank + i,
+    return seg.offsets((rank + 1) * numSegmentsPerRank + i,
                        (rank + 2) * numSegmentsPerRank + i);
   };
 
@@ -282,7 +255,7 @@ void ring(
   // Allgather 第 i 次迭代：发送 segment[rank*spr + i]，接收 segment[(rank+1)*spr + i]。
   // 第一轮发送的正是本 rank 持有完整结果的 chunk。
   auto computeAllgatherOffsets = [&](size_t i) {
-    return makeOffsets(rank * numSegmentsPerRank + i,
+    return seg.offsets(rank * numSegmentsPerRank + i,
                        (rank + 1) * numSegmentsPerRank + i);
   };
 

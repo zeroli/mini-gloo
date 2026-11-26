@@ -29,7 +29,8 @@ class Socket {
   // 创建监听 socket：bind 到 addr（端口为 0 时由系统分配）并 listen。
   static Socket listen(const Address& addr, int backlog = 128);
 
-  // 主动连接 addr。如果对端还没开始监听（连接被拒绝），在 timeout 内不断重试。
+  // 主动连接 addr，整个过程（包括 TCP 握手本身）不超过 timeout；kNoTimeout 表示不限时。
+  // 如果对端还没开始监听（连接被拒绝），在 timeout 内不断重试。
   static Socket connect(const Address& addr, std::chrono::milliseconds timeout);
 
   // 阻塞等待一个新连接。

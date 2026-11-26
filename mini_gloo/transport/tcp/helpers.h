@@ -1,6 +1,6 @@
 // 对应 gloo/transport/tcp/helpers.h
 //
-// 建连握手中使用的小工具：按固定的大端格式读写整数。
+// 线路上的整数统一使用大端编码（握手的 seq/rank、消息头），与主机字节序无关。
 #pragma once
 
 #include <cstdint>
@@ -12,24 +12,34 @@ namespace mini_gloo {
 namespace transport {
 namespace tcp {
 
-inline void writeUint64(Socket& socket, uint64_t value) {
-  unsigned char buf[8];
+inline void encodeUint64(char* out, uint64_t value) {
   for (int i = 0; i < 8; i++) {
-    buf[i] = static_cast<unsigned char>((value >> (56 - 8 * i)) & 0xff);
+    out[i] = static_cast<char>((value >> (56 - 8 * i)) & 0xff);
   }
+}
+
+inline uint64_t decodeUint64(const char* in) {
+  const auto* p = reinterpret_cast<const unsigned char*>(in);
+  uint64_t value = 0;
+  for (int i = 0; i < 8; i++) {
+    value = (value << 8) | p[i];
+  }
+  return value;
+}
+
+inline void writeUint64(Socket& socket, uint64_t value) {
+  char buf[8];
+  encodeUint64(buf, value);
   socket.writeAll(buf, sizeof(buf));
 }
 
 // 对端在发送任何字节前关闭连接时返回 false。
 inline bool readUint64(Socket& socket, uint64_t& value) {
-  unsigned char buf[8];
+  char buf[8];
   if (!socket.readAll(buf, sizeof(buf))) {
     return false;
   }
-  value = 0;
-  for (int i = 0; i < 8; i++) {
-    value = (value << 8) | buf[i];
-  }
+  value = decodeUint64(buf);
   return true;
 }
 

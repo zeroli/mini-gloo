@@ -92,3 +92,30 @@ TEST(Socket, PeerAndSockName) {
   EXPECT_EQ(client.peerName().port(), listener.sockName().port());
   EXPECT_EQ(server.peerName().port(), client.sockName().port());
 }
+
+TEST(Socket, ConnectHonorsTimeout) {
+  // 10.255.255.1 是一个通常不可路由的地址：SYN 发出后没有任何回应。
+  // 阻塞式 connect 会等到操作系统的超时（几十秒到几分钟）；
+  // 非阻塞 connect + select/poll 应当在我们给定的时间附近返回。
+  // （如果所在网络直接报告“不可达”，connect 会更早失败，同样满足断言。）
+  const auto start = std::chrono::steady_clock::now();
+  EXPECT_THROW(Socket::connect(Address("10.255.255.1", 9), 300ms), IoException);
+  EXPECT_TRUE(std::chrono::steady_clock::now() - start < 3000ms);
+}
+
+TEST(Socket, ConnectRetriesUntilListening) {
+  // 先拿到一个空闲端口再关闭监听，稍后才重新监听：connect 应在“连接被拒绝”时重试。
+  Address addr;
+  {
+    auto probe = Socket::listen(Address("127.0.0.1", 0));
+    addr = probe.sockName();
+  }
+  Socket server;
+  std::thread late([&] {
+    std::this_thread::sleep_for(200ms);
+    auto listener = Socket::listen(addr);
+    server = listener.accept();
+  });
+  EXPECT_NO_THROW(Socket::connect(addr, 5000ms));
+  late.join();
+}

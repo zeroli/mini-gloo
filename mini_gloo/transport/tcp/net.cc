@@ -61,6 +61,33 @@ bool isConnectionRefused(int err) {
 #endif
 }
 
+bool isInProgress(int err) {
+#ifdef _WIN32
+  return err == WSAEWOULDBLOCK;
+#else
+  return err == EINPROGRESS;
+#endif
+}
+
+void setNonBlocking(native_socket_t fd, bool nonBlocking) {
+#ifdef _WIN32
+  u_long mode = nonBlocking ? 1 : 0;
+  ::ioctlsocket(fd, FIONBIO, &mode);
+#else
+  const int flags = ::fcntl(fd, F_GETFL, 0);
+  ::fcntl(fd, F_SETFL, nonBlocking ? (flags | O_NONBLOCK) : (flags & ~O_NONBLOCK));
+#endif
+}
+
+void disableSigpipe(native_socket_t fd) {
+#if defined(SO_NOSIGPIPE)
+  int on = 1;
+  ::setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof(on));
+#else
+  (void)fd;
+#endif
+}
+
 } // namespace tcp
 } // namespace transport
 } // namespace mini_gloo

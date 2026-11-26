@@ -5,7 +5,7 @@
 //   - send 同理。
 //   - 出错时记录异常，之后所有 wait 都会抛出该异常。
 //
-// 锁顺序：Context::mutex_ → UnboundBuffer::m_。本类不会在持有 m_ 时去获取 Context 的锁。
+// 锁顺序：Matcher::mutex_ → UnboundBuffer::m_。本类不会在持有 m_ 时去获取 Matcher 的锁。
 #pragma once
 
 #include <condition_variable>
@@ -41,7 +41,7 @@ class UnboundBuffer : public ::mini_gloo::transport::UnboundBuffer {
   void recv(std::vector<int> srcRanks, uint64_t slot, size_t offset,
             size_t nbytes) override;
 
-  // ---- 以下由传输层内部（Context / Pair）调用 ----
+  // ---- 以下由传输层内部（Matcher / Pair）调用 ----
 
   // 接收线程开始直接往本 buffer 写数据之前调用（调用者持有 Context 锁）。
   // 析构函数会等待所有进行中的写入结束，避免写入已释放的内存。

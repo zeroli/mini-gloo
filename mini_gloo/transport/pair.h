@@ -29,11 +29,10 @@ class Pair {
   virtual void close() = 0;
 
   // 把 buf 的 [offset, offset+nbytes) 发送给对端，消息带 slot 标签。
+  //
+  // 注意这里只有 send 没有 recv：接收不绑定 Pair（可能是 recv-from-any），
+  // 由传输层 Context 统一匹配，见 tcp/matcher.h。
   virtual void send(UnboundBuffer* buf, uint64_t slot, size_t offset,
-                    size_t nbytes) = 0;
-
-  // 从对端接收一条 slot 标签的消息到 buf 的 [offset, offset+nbytes)。
-  virtual void recv(UnboundBuffer* buf, uint64_t slot, size_t offset,
                     size_t nbytes) = 0;
 };
 
