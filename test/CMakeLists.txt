@@ -11,3 +11,4 @@ function(mini_gloo_add_test name)
 endfunction()
 
 mini_gloo_add_test(test_version version_test.cc)
+mini_gloo_add_test(test_common common_test.cc)

@@ -22,6 +22,7 @@ git diff step-02 step-03     # 查看第 3 步新增了什么
 | 步骤 | 文档 | 内容 |
 |------|------|------|
 | 00 | [step00-skeleton.md](docs/step00-skeleton.md) | 项目骨架、CMake、测试框架、整体计划 |
+| 01 | [step01-common.md](docs/step01-common.md) | 错误层次、日志、ENFORCE 断言 |
 
 ## 构建与测试
 
