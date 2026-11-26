@@ -5,8 +5,13 @@ set(MINI_GLOO_SRCS
   rendezvous/file_store.cc
   rendezvous/hash_store.cc
   rendezvous/prefix_store.cc
+  transport/context.cc
   transport/tcp/address.cc
+  transport/tcp/context.cc
+  transport/tcp/device.cc
+  transport/tcp/listener.cc
   transport/tcp/net.cc
+  transport/tcp/pair.cc
   transport/tcp/socket.cc
 )
 

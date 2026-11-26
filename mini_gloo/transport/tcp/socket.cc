@@ -162,6 +162,19 @@ void Socket::setNoDelay(bool on) {
                reinterpret_cast<const char*>(&flag), sizeof(flag));
 }
 
+void Socket::setRecvTimeout(std::chrono::milliseconds timeout) {
+#ifdef _WIN32
+  DWORD ms = static_cast<DWORD>(timeout.count());
+  ::setsockopt(fd_, SOL_SOCKET, SO_RCVTIMEO,
+               reinterpret_cast<const char*>(&ms), sizeof(ms));
+#else
+  timeval tv{};
+  tv.tv_sec = static_cast<time_t>(timeout.count() / 1000);
+  tv.tv_usec = static_cast<suseconds_t>((timeout.count() % 1000) * 1000);
+  ::setsockopt(fd_, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+#endif
+}
+
 void Socket::shutdownWrite() {
 #ifdef _WIN32
   ::shutdown(fd_, SD_SEND);

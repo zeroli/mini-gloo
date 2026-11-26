@@ -25,6 +25,7 @@ git diff step-02 step-03     # 查看第 3 步新增了什么
 | 01 | [step01-common.md](docs/step01-common.md) | 错误层次、日志、ENFORCE 断言 |
 | 02 | [step02-store.md](docs/step02-store.md) | Rendezvous Store：Hash / File / Prefix |
 | 03 | [step03-socket-address.md](docs/step03-socket-address.md) | 跨平台 Socket、TCP 地址与序列号 |
+| 04 | [step04-transport-connect.md](docs/step04-transport-connect.md) | Device / Context / Pair 抽象，TCP 主动/被动建连 |
 
 ## 构建与测试
 

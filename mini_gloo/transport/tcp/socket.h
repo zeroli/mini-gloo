@@ -46,6 +46,9 @@ class Socket {
   // 关闭 Nagle 算法，小消息立即发送，降低延迟。
   void setNoDelay(bool on);
 
+  // 设置接收超时（SO_RCVTIMEO），0 表示永不超时。超时后 readAll 抛 IoException。
+  void setRecvTimeout(std::chrono::milliseconds timeout);
+
   // 半关闭：不再发送数据，对端 read 会得到 EOF。
   void shutdownWrite();
 
