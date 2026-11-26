@@ -10,6 +10,8 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
 endif()
 
 option(MINI_GLOO_BUILD_TESTS "Build mini-gloo tests" ON)
+option(MINI_GLOO_BUILD_EXAMPLES "Build mini-gloo examples" ON)
+option(MINI_GLOO_BUILD_BENCHMARK "Build mini-gloo benchmark" ON)
 
 find_package(Threads REQUIRED)
 
@@ -18,4 +20,12 @@ add_subdirectory(mini_gloo)
 if(MINI_GLOO_BUILD_TESTS)
   enable_testing()
   add_subdirectory(test)
+endif()
+
+if(MINI_GLOO_BUILD_EXAMPLES)
+  add_subdirectory(examples)
+endif()
+
+if(MINI_GLOO_BUILD_BENCHMARK)
+  add_subdirectory(benchmark)
 endif()

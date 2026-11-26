@@ -34,6 +34,51 @@ git diff step-02 step-03     # 查看第 3 步新增了什么
 | 10 | [step10-allreduce-pipeline.md](docs/step10-allreduce-pipeline.md) | gloo 的分段流水线环形 Allreduce、多本地 buffer |
 | 11 | [step11-allgather-gather-scatter.md](docs/step11-allgather-gather-scatter.md) | 双半段流水线 Allgather、Gather、Scatter |
 | 12 | [step12-reduce-alltoall.md](docs/step12-reduce-alltoall.md) | 环形 Reduce、错位 Alltoall |
+| 13 | [step13-examples-benchmark.md](docs/step13-examples-benchmark.md) | 多进程示例、ctest 多进程测试、Allreduce 基准 |
+
+## 代码结构
+
+```
+mini_gloo/
+├── common/        error.h logging.h string.h store.h        基础设施（Step 01-02）
+├── rendezvous/    store hash_store file_store prefix_store  Store（Step 02）
+│                  context                                   connectFullMesh（Step 06）
+├── transport/     device context pair unbound_buffer address 传输层抽象（Step 03-05）
+│   └── tcp/       net socket address listener device        TCP 实现（Step 03-05）
+│                  context pair unbound_buffer
+├── context.h      顶层通信组（Step 06）
+├── types.h math.h Slot 与规约函数（Step 07）
+└── barrier broadcast allreduce allgather gather scatter reduce alltoall   集合算法（Step 08-12）
+test/              每个模块一个测试，fixture.h 用线程模拟多 rank
+examples/          多进程示例与启动脚本（Step 13）
+benchmark/         allreduce 基准（Step 13）
+```
+
+## 快速体验
+
+```cpp
+#include "mini_gloo/allreduce.h"
+#include "mini_gloo/math.h"
+#include "mini_gloo/rendezvous/context.h"
+#include "mini_gloo/rendezvous/file_store.h"
+#include "mini_gloo/transport/tcp/device.h"
+
+auto store   = std::make_shared<mini_gloo::rendezvous::FileStore>("/tmp/rdzv");
+auto device  = mini_gloo::transport::tcp::CreateDevice(mini_gloo::transport::tcp::attr());
+auto context = std::make_shared<mini_gloo::rendezvous::Context>(rank, size);
+context->connectFullMesh(store, device);
+
+mini_gloo::AllreduceOptions opts(context);
+opts.setOutput(data.data(), data.size());
+opts.setReduceFunction(&mini_gloo::sum<float>);
+mini_gloo::allreduce(opts);
+```
+
+```powershell
+.\examples\launch.ps1 -Size 4                                  # Windows：启动 4 个进程
+./examples/launch.sh 4                                         # Linux / macOS
+build/benchmark/mini_gloo_benchmark --size 4 --algorithm ring  # 基准测试（线程模式）
+```
 
 ## 构建与测试
 
