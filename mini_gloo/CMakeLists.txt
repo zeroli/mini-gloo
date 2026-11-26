@@ -2,6 +2,7 @@
 set(MINI_GLOO_SRCS
   version.cc
   context.cc
+  types.cc
   common/logging.cc
   rendezvous/context.cc
   rendezvous/file_store.cc
