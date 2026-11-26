@@ -8,6 +8,7 @@
 #include <memory>
 #include <vector>
 
+#include "mini_gloo/common/store.h"
 #include "mini_gloo/transport/pair.h"
 #include "mini_gloo/transport/unbound_buffer.h"
 
@@ -34,6 +35,11 @@ class Context {
   virtual std::unique_ptr<UnboundBuffer> createUnboundBuffer(
       void* ptr, size_t size) = 0;
 
+  // 通过 store 交换地址并连接所有 Pair（rendezvous 协议）：
+  //   1. 为每个对端创建 Pair，把 N-1 个地址拼接后写入 key "<rank>"；
+  //   2. 按对端 rank 升序：等待 key "<i>"，取出其中属于自己的那个地址，connect。
+  virtual void createAndConnectAllPairs(std::shared_ptr<IStore> store);
+
   void setTimeout(std::chrono::milliseconds timeout) {
     timeout_ = timeout;
   }
@@ -43,6 +49,9 @@ class Context {
   }
 
  protected:
+  // 从 rank i 发布的“N-1 个地址拼接”中取出与本 rank 对应的那一个。
+  std::vector<char> extractAddress(const std::vector<char>& allAddrs, int i) const;
+
   // 下标为对端 rank；自己的位置为空。
   std::vector<std::unique_ptr<Pair>> pairs_;
 

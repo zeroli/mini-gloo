@@ -59,14 +59,33 @@ void FileStore::set(const std::string& key, const std::vector<char>& data) {
     MG_ENFORCE(ofs.good(), "Failed writing file: ", tmp);
   }
   std::error_code ec;
-  fs::rename(tmp, path, ec);
+  const auto deadline = std::chrono::steady_clock::now() + kDefaultTimeout;
+  for (;;) {
+    fs::rename(tmp, path, ec);
+    if (!ec || std::chrono::steady_clock::now() > deadline) {
+      break;
+    }
+    // 同上：刚写完的临时文件可能被短暂占用，稍后重试。
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
   MG_ENFORCE(!ec, "rename ", tmp, " -> ", path, ": ", ec.message());
 }
 
 std::vector<char> FileStore::get(const std::string& key) {
   wait({key});
   const auto path = objectPath(key);
-  std::ifstream ifs(path, std::ios::in | std::ios::binary);
+  // 文件已经存在，但在 Windows 上刚 rename 完成的文件可能被其它程序（如杀毒软件扫描）
+  // 短暂独占打开，导致这里打开失败。因此打开失败时稍等重试，而不是立即报错。
+  std::ifstream ifs;
+  const auto deadline = std::chrono::steady_clock::now() + kDefaultTimeout;
+  for (;;) {
+    ifs.open(path, std::ios::in | std::ios::binary);
+    if (ifs.is_open() || std::chrono::steady_clock::now() > deadline) {
+      break;
+    }
+    ifs.clear();
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
   MG_ENFORCE(ifs.is_open(), "File cannot be opened: ", path);
   ifs.seekg(0, std::ios::end);
   const auto n = static_cast<size_t>(ifs.tellg());
