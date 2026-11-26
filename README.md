@@ -26,6 +26,7 @@ git diff step-02 step-03     # 查看第 3 步新增了什么
 | 02 | [step02-store.md](docs/step02-store.md) | Rendezvous Store：Hash / File / Prefix |
 | 03 | [step03-socket-address.md](docs/step03-socket-address.md) | 跨平台 Socket、TCP 地址与序列号 |
 | 04 | [step04-transport-connect.md](docs/step04-transport-connect.md) | Device / Context / Pair 抽象，TCP 主动/被动建连 |
+| 05 | [step05-data-path.md](docs/step05-data-path.md) | UnboundBuffer 收发、slot 匹配、recv-from-any、超时与关闭 |
 
 ## 构建与测试
 

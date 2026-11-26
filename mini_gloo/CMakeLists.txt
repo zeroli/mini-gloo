@@ -13,6 +13,7 @@ set(MINI_GLOO_SRCS
   transport/tcp/net.cc
   transport/tcp/pair.cc
   transport/tcp/socket.cc
+  transport/tcp/unbound_buffer.cc
 )
 
 add_library(mini_gloo STATIC ${MINI_GLOO_SRCS})

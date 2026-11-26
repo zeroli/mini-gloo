@@ -1,6 +1,5 @@
 #include <chrono>
 #include <memory>
-#include <thread>
 #include <vector>
 
 #include "mini_gloo/common/error.h"
@@ -8,6 +7,7 @@
 #include "mini_gloo/transport/tcp/device.h"
 #include "mini_gloo/transport/tcp/pair.h"
 #include "test/mini_test.h"
+#include "test/transport_util.h"
 
 using namespace mini_gloo;
 using namespace std::chrono_literals;
@@ -15,50 +15,12 @@ namespace tcp = mini_gloo::transport::tcp;
 
 namespace {
 
-// 手工完成一次“全连接”：
-//   1. 每个 rank 为每个对端创建 Pair，记录地址（相当于把地址写进 Store）；
-//   2. 每个 rank 在自己的线程里，用对端地址 connect 所有 Pair。
-// Step 06 会把这个流程封装成 connectFullMesh。
-std::vector<std::shared_ptr<transport::Context>> connectAll(
-    const std::vector<std::shared_ptr<transport::Device>>& devices) {
-  const int size = static_cast<int>(devices.size());
-  std::vector<std::shared_ptr<transport::Context>> contexts;
-  // addrs[i][j] = rank i 上与 rank j 相连的 Pair 的地址
-  std::vector<std::vector<std::vector<char>>> addrs(
-      size, std::vector<std::vector<char>>(size));
-  for (int i = 0; i < size; i++) {
-    contexts.push_back(devices[i]->createContext(i, size));
-    contexts[i]->setTimeout(5000ms);
-    for (int j = 0; j < size; j++) {
-      if (i != j) {
-        addrs[i][j] = contexts[i]->createPair(j)->address().bytes();
-      }
-    }
-  }
-
-  std::vector<std::thread> threads;
-  for (int i = 0; i < size; i++) {
-    threads.emplace_back([&, i] {
-      for (int j = 0; j < size; j++) {
-        if (i != j) {
-          EXPECT_NO_THROW(contexts[i]->getPair(j)->connect(addrs[j][i]));
-        }
-      }
-    });
-  }
-  for (auto& t : threads) {
-    t.join();
-  }
-  return contexts;
-}
-
-void expectFullyConnected(
-    const std::vector<std::shared_ptr<transport::Context>>& contexts) {
-  const int size = static_cast<int>(contexts.size());
+void expectFullyConnected(test::Mesh& mesh) {
+  const int size = static_cast<int>(mesh.contexts.size());
   for (int i = 0; i < size; i++) {
     for (int j = 0; j < size; j++) {
       if (i != j) {
-        EXPECT_TRUE(contexts[i]->getPair(j)->isConnected());
+        EXPECT_TRUE(mesh[i]->getPair(j)->isConnected());
       }
     }
   }
@@ -78,27 +40,21 @@ TEST(TcpDevice, InitiatorIsAntisymmetric) {
 }
 
 TEST(TcpPair, ConnectTwoRanks) {
-  std::vector<std::shared_ptr<transport::Device>> devices = {
-      tcp::CreateDevice(tcp::attr()), tcp::CreateDevice(tcp::attr())};
-  auto contexts = connectAll(devices);
-  expectFullyConnected(contexts);
+  auto mesh = test::connectAll(2);
+  expectFullyConnected(*mesh);
 }
 
 TEST(TcpPair, ConnectFullMeshFourRanks) {
-  std::vector<std::shared_ptr<transport::Device>> devices;
-  for (int i = 0; i < 4; i++) {
-    devices.push_back(tcp::CreateDevice(tcp::attr()));
-  }
-  auto contexts = connectAll(devices);
-  expectFullyConnected(contexts);
+  auto mesh = test::connectAll(4);
+  expectFullyConnected(*mesh);
 }
 
 TEST(TcpPair, SharedDeviceRoutesBySequenceNumber) {
   // 所有 rank 共用一个 Device（一个监听端口），完全依靠 seq 区分连接。
   auto device = tcp::CreateDevice(tcp::attr());
   std::vector<std::shared_ptr<transport::Device>> devices(3, device);
-  auto contexts = connectAll(devices);
-  expectFullyConnected(contexts);
+  auto mesh = test::connectAll(devices);
+  expectFullyConnected(*mesh);
 }
 
 TEST(TcpPair, ConnectTimeout) {

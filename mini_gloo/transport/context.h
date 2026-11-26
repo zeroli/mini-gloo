@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "mini_gloo/transport/pair.h"
+#include "mini_gloo/transport/unbound_buffer.h"
 
 namespace mini_gloo {
 namespace transport {
@@ -26,6 +27,12 @@ class Context {
 
   // 为与 rank 之间的连接创建 Pair（尚未连接）。
   virtual std::unique_ptr<Pair>& createPair(int rank) = 0;
+
+  // 创建一个与本 Context 关联（但不绑定到任何 Pair）的 buffer。
+  // 之所以由 Context 创建：recv-from-any 需要在多个 Pair 之间做仲裁，
+  // 这些共享状态保存在 Context 中。
+  virtual std::unique_ptr<UnboundBuffer> createUnboundBuffer(
+      void* ptr, size_t size) = 0;
 
   void setTimeout(std::chrono::milliseconds timeout) {
     timeout_ = timeout;
