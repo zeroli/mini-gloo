@@ -5,6 +5,9 @@ set(MINI_GLOO_SRCS
   rendezvous/file_store.cc
   rendezvous/hash_store.cc
   rendezvous/prefix_store.cc
+  transport/tcp/address.cc
+  transport/tcp/net.cc
+  transport/tcp/socket.cc
 )
 
 add_library(mini_gloo STATIC ${MINI_GLOO_SRCS})
