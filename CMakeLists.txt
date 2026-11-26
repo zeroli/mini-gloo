@@ -1,20 +1,21 @@
-cmake_minimum_required(VERSION 3.10)
-project(mini_gloo LANGUAGES CXX)
+cmake_minimum_required(VERSION 3.16)
+project(mini_gloo VERSION 0.1.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
 
-# 所有头文件在当前目录
-include_directories(${CMAKE_CURRENT_SOURCE_DIR})
-
-# 主示例程序
-add_executable(mini_gloo_example example.cpp)
-
-# 在 Windows 上需要链接 ws2_32（网络库）
-if(WIN32)
-    target_link_libraries(mini_gloo_example ws2_32)
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+  set(CMAKE_BUILD_TYPE RelWithDebInfo CACHE STRING "Build type" FORCE)
 endif()
 
-# 需要线程支持（多线程模拟多进程）
+option(MINI_GLOO_BUILD_TESTS "Build mini-gloo tests" ON)
+
 find_package(Threads REQUIRED)
-target_link_libraries(mini_gloo_example Threads::Threads)
+
+add_subdirectory(mini_gloo)
+
+if(MINI_GLOO_BUILD_TESTS)
+  enable_testing()
+  add_subdirectory(test)
+endif()
