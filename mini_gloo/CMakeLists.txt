@@ -3,10 +3,12 @@ set(MINI_GLOO_SRCS
   version.cc
   allgather.cc
   allreduce.cc
+  alltoall.cc
   barrier.cc
   broadcast.cc
   context.cc
   gather.cc
+  reduce.cc
   scatter.cc
   types.cc
   common/logging.cc
