@@ -29,6 +29,7 @@ git diff step-02 step-03     # 查看第 3 步新增了什么
 | 05 | [step05-data-path.md](docs/step05-data-path.md) | UnboundBuffer 收发、slot 匹配、recv-from-any、超时与关闭 |
 | 06 | [step06-context.md](docs/step06-context.md) | 顶层 Context、connectFullMesh、测试夹具 |
 | 07 | [step07-slot-math.md](docs/step07-slot-math.md) | Slot 位布局、类型擦除的规约函数 |
+| 08 | [step08-barrier-broadcast.md](docs/step08-barrier-broadcast.md) | Options API、传播屏障、二项树广播 |
 
 ## 构建与测试
 
