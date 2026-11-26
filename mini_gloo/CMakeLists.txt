@@ -1,6 +1,7 @@
 # mini_gloo 核心库。每一步新增的源文件都追加到这个列表中。
 set(MINI_GLOO_SRCS
   version.cc
+  allreduce.cc
   barrier.cc
   broadcast.cc
   context.cc

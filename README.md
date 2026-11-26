@@ -30,6 +30,7 @@ git diff step-02 step-03     # 查看第 3 步新增了什么
 | 06 | [step06-context.md](docs/step06-context.md) | 顶层 Context、connectFullMesh、测试夹具 |
 | 07 | [step07-slot-math.md](docs/step07-slot-math.md) | Slot 位布局、类型擦除的规约函数 |
 | 08 | [step08-barrier-broadcast.md](docs/step08-barrier-broadcast.md) | Options API、传播屏障、二项树广播 |
+| 09 | [step09-allreduce-ring.md](docs/step09-allreduce-ring.md) | 基础环形 Allreduce：Reduce-Scatter + Allgather |
 
 ## 构建与测试
 
