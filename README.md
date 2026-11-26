@@ -32,6 +32,7 @@ git diff step-02 step-03     # 查看第 3 步新增了什么
 | 08 | [step08-barrier-broadcast.md](docs/step08-barrier-broadcast.md) | Options API、传播屏障、二项树广播 |
 | 09 | [step09-allreduce-ring.md](docs/step09-allreduce-ring.md) | 基础环形 Allreduce：Reduce-Scatter + Allgather |
 | 10 | [step10-allreduce-pipeline.md](docs/step10-allreduce-pipeline.md) | gloo 的分段流水线环形 Allreduce、多本地 buffer |
+| 11 | [step11-allgather-gather-scatter.md](docs/step11-allgather-gather-scatter.md) | 双半段流水线 Allgather、Gather、Scatter |
 
 ## 构建与测试
 
