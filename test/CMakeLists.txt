@@ -12,3 +12,4 @@ endfunction()
 
 mini_gloo_add_test(test_version version_test.cc)
 mini_gloo_add_test(test_common common_test.cc)
+mini_gloo_add_test(test_store store_test.cc)

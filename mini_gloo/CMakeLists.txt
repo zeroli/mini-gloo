@@ -2,6 +2,9 @@
 set(MINI_GLOO_SRCS
   version.cc
   common/logging.cc
+  rendezvous/file_store.cc
+  rendezvous/hash_store.cc
+  rendezvous/prefix_store.cc
 )
 
 add_library(mini_gloo STATIC ${MINI_GLOO_SRCS})
